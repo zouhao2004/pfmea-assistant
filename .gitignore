@@ -1,0 +1,44 @@
+# ---- 依赖与构建产物 ----
+node_modules/
+package-lock.json
+yarn.lock
+pnpm-lock.yaml
+dist/
+
+# ---- 测试与验证产出（运行测试时生成，不提交） ----
+_out/
+_shots/
+_verify/
+_testfiles/
+
+# ---- 日志 / 临时文件 ----
+*.log
+*.tmp
+_tmp_*
+
+# ---- 编辑器 / 系统 ----
+.DS_Store
+Thumbs.db
+desktop.ini
+.idea/
+.vscode/
+*.swp
+*~
+
+# ---- 本地调试脚本（下划线开头，不随仓库发布） ----
+_*.js
+
+# ---- 用户上传的业务文件与本机导出结果 ----
+# 应用运行时会生成示例 xlsx 与导出文件，这些都不提交
+*.xlsx
+*.xls
+*.docx
+*.doc
+*.pdf
+*.csv
+
+# ---- 凭证与本机配置 ----
+.env
+.env.*
+*.key
+*.pem
