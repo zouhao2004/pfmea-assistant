@@ -1,0 +1,13 @@
+{
+  "name": "pfmea-assistant-tests",
+  "private": true,
+  "version": "1.4.0",
+  "description": "验证脚本依赖：ws（CDP 客户端）。仅测试用，运行应用本身不需要 Node。",
+  "scripts": {
+    "verify": "node verify-package.js",
+    "logic": "node test-logic.js"
+  },
+  "dependencies": {
+    "ws": "^8.18.0"
+  }
+}
