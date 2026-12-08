@@ -1,0 +1,548 @@
+<!DOCTYPE html>
+<html lang="zh-CN">
+<head>
+<meta charset="UTF-8" />
+<meta name="viewport" content="width=device-width, initial-scale=1.0" />
+<title>PFMEA智能分析助手</title>
+<meta name="application-name" content="PFMEA智能分析助手" />
+<meta name="description" content="PFMEA智能分析助手 — 基于作业指导票的PFMEA生成、失效分析与一致性校核" />
+<meta name="color-scheme" content="light" />
+<link rel="icon" type="image/png" href="assets/app-logo.png" />
+<link rel="stylesheet" href="css/app.css" />
+</head>
+<body>
+<header class="app-header">
+  <div class="hdr-left">
+    <img class="logo" src="assets/app-logo.png" alt="PFMEA智能分析助手" title="PFMEA智能分析助手" />
+    <div class="hdr-title">
+      <h1>PFMEA智能分析助手</h1>
+      <p class="hdr-tag">基于作业指导票的PFMEA生成、失效分析与一致性校核</p>
+    </div>
+  </div>
+  <div class="hdr-task">
+    <span class="task-label">当前任务</span>
+    <input id="taskName" class="task-name" value="未命名任务" spellcheck="false" title="点击可重命名当前任务" />
+    <span id="taskMeta" class="task-meta">尚未创建任务</span>
+  </div>
+  <div class="hdr-right">
+    <div id="parseStatus" class="parse-status" title="文件处理状态">
+      <span class="dot dot-idle"></span><span class="ps-text">未上传文件</span>
+    </div>
+    <button class="btn btn-ghost set-btn" id="btnSettings" title="设置" aria-label="设置">
+      <span class="ico ico-gear"></span><span class="set-txt">设置</span>
+    </button>
+    <button class="btn btn-ghost" id="btnNewTask">新建任务</button>
+    <button class="btn btn-ghost danger" id="btnClearTask">清空当前任务</button>
+    <button class="btn btn-ghost" id="btnNavToggle" title="折叠 / 展开左侧栏" aria-label="折叠或展开左侧栏" style="padding:0 8px"><span class="ico ico-collapse"></span></button>
+  </div>
+</header>
+
+<nav class="stepper" id="stepper">
+  <button class="step" data-step="1"><span class="step-idx">1</span><span class="step-txt">上传文件</span></button>
+  <button class="step" data-step="2"><span class="step-idx">2</span><span class="step-txt">解析确认</span></button>
+  <button class="step" data-step="3"><span class="step-idx">3</span><span class="step-txt">PFMEA 编制</span></button>
+  <button class="step" data-step="4"><span class="step-idx">4</span><span class="step-txt">一致性校核</span></button>
+  <button class="step" data-step="5"><span class="step-idx">5</span><span class="step-txt">审核导出</span></button>
+</nav>
+
+<main class="layout">
+  <aside class="sidebar">
+    <div class="side-block">
+      <div class="side-head">
+        <span>任务列表</span>
+        <span class="side-head-act">
+          <button class="mini" id="btnSaveTask" title="立即保存当前任务到本地数据库">保存</button>
+          <button class="mini" id="btnTaskNew" title="新建一个空白任务">新建</button>
+        </span>
+      </div>
+      <div id="taskList" class="task-list"></div>
+    </div>
+    <div class="side-block">
+      <div class="side-head">
+        <span>文件导航</span>
+        <button class="mini" id="btnSample" title="生成可直接试用的真实示例文件（xlsx），用于验证全流程">生成示例</button>
+      </div>
+      <div id="fileNav" class="file-nav"></div>
+    </div>
+    <div class="side-block">
+      <div class="side-head"><span>任务信息</span></div>
+      <div class="side-info" id="sideInfo"></div>
+    </div>
+    <div class="side-block side-tip">
+      <div class="side-head"><span>使用边界</span></div>
+      <p><b>PFMEA智能分析助手</b>仅生成<b>辅助初稿</b>，S 严重度由大模型依据失效后果给出建议值（须人工确认），O/D/AP/RPN 不自动评分，不代替工程师作最终风险判断。文件解析与任务数据保存在本机浏览器（IndexedDB）；点击“AI 分析”时仅把当前工序的结构化文本发送至企业大模型服务，不发送原始文件，前端不保存任何 API Key。</p>
+    </div>
+  </aside>
+
+  <section class="workarea" id="workarea">
+
+    <!-- ============ STEP 1 ============ -->
+    <div class="panel" data-panel="1">
+      <div class="panel-head">
+        <div class="ph-main">
+          <h2>第一步 · 上传文件</h2>
+          <p class="hint" title="支持 xlsx / xls / docx / pdf，另可读取 csv、txt。文件解析在本机浏览器完成，不会上传原始文件。">支持 xlsx / xls / docx / pdf（另可读取 csv、txt）；解析在本机完成，不上传原始文件。</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn btn-ghost" id="btnGoStep2">下一步：解析确认<span class="ico ico-chev-right"></span></button>
+        </div>
+      </div>
+      <div id="dropGrid" class="drop-grid"></div>
+      <div class="notice notice-info">
+        <b>解析能力说明：</b>
+        <ul>
+          <li>xlsx / xls / csv：按表头关键词映射字段，支持多表格、多工序块；无法识别表头时回退到“字段名—值”逐行提取。</li>
+          <li>docx：提取段落与表格文本后按同样规则识别；<b>.doc（旧版二进制）不支持</b>，请另存为 .docx。</li>
+          <li>pdf：按页面提取文本层；<b>扫描件 / 纯图片 PDF 无文本层，将明确报错</b>，请提供可复制文字的版本或转存为 xlsx / docx。</li>
+          <li>任何无法解析的文件都会给出具体原因，不会伪造解析结果。</li>
+        </ul>
+        <div style="margin-top:8px">没有现成文件？点击左侧「<b>生成示例</b>」可生成一套真实示例 Excel（作业指导票 / 模板 / 历史 / 当前），完整走一遍流程。</div>
+      </div>    </div>
+
+    <!-- ============ STEP 2 ============ -->
+    <div class="panel" data-panel="2">
+      <div class="panel-head">
+        <div class="ph-main">
+          <h2>第二步 · 解析结果确认</h2>
+          <p class="hint" title="主表只放摘要：序号、工序号、工序名称、零件、设备、解析完整度、确认状态。长文本（作业步骤、产品或过程要求、工艺参数、质量管理项目、异常处理、物料）在下方明细区分区逐条展示，可直接编辑。">主表看摘要，下方明细区逐条核对长文本；字段缺失显示“未识别”。</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn btn-ghost" id="btnConfirmAll">全部确认</button>
+          <button class="btn btn-ghost" id="btnAddOp">＋ 手工新增工序</button>
+          <button class="btn btn-primary" id="btnGoStep3">下一步：生成 PFMEA 初稿</button>
+        </div>
+      </div>
+
+      <!-- 唯一的纵向滚动容器：主表 + 明细 + 诊断全部在这里滚动，
+           页面标题与右上操作按钮固定不动。 -->
+      <div id="opScroll" class="op-scroll">
+        <div id="opEmpty" class="empty"></div>
+
+        <!-- 工序主表：只保留摘要信息 -->
+        <div id="opTableWrap" class="table-wrap op-wrap"></div>
+        <div class="legend">
+          <span class="lg lg-blue">已人工编辑</span>
+          <span class="lg lg-amber">待确认</span>
+          <span class="lg lg-green">已确认</span>
+        </div>
+
+        <!-- 工序解析明细：分区逐条展示，默认展开当前选中工序 -->
+        <div class="card" id="opDetailCard">
+          <div class="card-head">
+            <span>工序解析明细</span>
+            <span class="muted" id="opDetailTitle"></span>
+          </div>
+          <div class="tabs" id="opDetailTabs">
+            <button class="tab active" data-optab="basic">基本信息</button>
+            <button class="tab" data-optab="steps">作业步骤</button>
+            <button class="tab" data-optab="params">参数要求</button>
+            <button class="tab" data-optab="quality">质量管理项目</button>
+            <button class="tab" data-optab="reaction">异常处理及反应要求</button>
+            <button class="tab" data-optab="material">物料信息</button>
+            <button class="tab" data-optab="diag">来源与解析诊断</button>
+          </div>
+          <div id="opDetailBody" class="op-detail-body"></div>
+        </div>
+
+        <!-- 解析诊断（全文件维度）：与工序无关，默认折叠，避免把 13 项质量管理项目推得太远 -->
+        <details class="card diag-card" id="diagCard">
+          <summary class="card-head">
+            <span>文件解析诊断（PDF 逐页与字段命中情况）</span>
+            <span class="muted">用于判断“文本未提取 / 表格未识别 / 字段映射失败”，点此展开</span>
+          </summary>
+          <div id="diagBody" class="diag-body"></div>
+        </details>
+      </div>
+    </div>
+
+    <!-- ============ STEP 3 ============ -->
+    <div class="panel" data-panel="3">
+      <div class="panel-head">
+        <div class="ph-main">
+          <h2>第三步 · PFMEA 编制</h2>
+          <span class="badge b-warn" id="aiDraftBadge" title="本页内容为 AI 辅助初稿，不是最终批准版本；潜在失效模式 / 后果 / 起因由企业大模型实时分析生成，必须由工程师逐条采纳或驳回；S 严重度给出 AI 建议值（1/3/5/7/8/9/10），须人工确认或修改；O/D/AP/RPN 不自动评分；特殊特性仅在原文件明确标识时提取。">AI 辅助初稿</span>
+          <p class="hint" title="以「一个工序 + 一条质量要求」为分析单元，严格按上传模板的列名与顺序生成；质量要求为简短正向表述，规格值 / 测定频度 / 测定具独立存放，点“规格/频度/测定具”可展开原始文本与来源页码。">以一个工序 + 一条质量要求为分析单元，按模板列名与顺序生成。</p>
+        </div>
+        <div class="panel-actions">
+          <button class="lnk" id="btnDraftNote">编制说明</button>
+          <button class="btn btn-ghost" id="btnGoStep4">去一致性校核</button>
+          <button class="btn btn-ghost" id="btnGenerate">生成 / 重新生成初稿</button>
+        </div>
+      </div>
+      <div id="tplWarn" class="notice notice-warn hidden"></div>
+      <div id="genEmpty" class="empty"></div>
+      <div id="pfmeaLayout" class="split hidden">
+        <div class="split-left">
+          <div class="split-head">
+            <span>作业指导票解析结果</span>
+            <span style="display:flex;align-items:center;gap:4px">
+              <span class="muted" id="srcOpCount"></span>
+              <button class="mini" id="btnSrcToggle" title="折叠来源列表，把宽度让给表格" aria-label="折叠来源列表"><span class="ico ico-collapse"></span></button>
+            </span>
+          </div>
+          <div id="opList" class="op-list"></div>
+        </div>
+        <div class="split-right">
+          <div class="toolbar">
+            <div class="tb-group">
+              <label for="filterOpNo">工序</label>
+              <select id="filterOpNo" class="sel"></select>
+            </div>
+            <div class="tb-group">
+              <label for="filterRowStatus">审核状态</label>
+              <select id="filterRowStatus" class="sel">
+                <option value="">全部</option>
+                <option>待确认</option>
+                <option>已采纳</option>
+                <option>已驳回</option>
+                <option>已修改</option>
+              </select>
+            </div>
+            <div class="tb-group">
+              <label for="displayMode">显示</label>
+              <select id="displayMode" class="sel">
+                <option value="core">仅核心字段</option>
+                <option value="all">模板全部字段</option>
+              </select>
+            </div>
+            <div class="tb-spacer"></div>
+            <button class="btn btn-mini" id="btnRowAdd"><span class="ico ico-plus"></span>新增行</button>
+            <button class="btn btn-mini" id="btnRowAdoptAll">批量采纳</button>
+            <button class="btn btn-mini" id="btnRowRejectAll">批量驳回</button>
+          </div>
+          <div class="toolbar tb-ai">
+            <div class="tb-group">
+              <label for="aiModel">大模型</label>
+              <select id="aiModel" class="sel sel-wide"></select>
+            </div>
+            <button class="btn btn-mini btn-primary" id="btnAiRow">AI 分析选中行</button>
+            <button class="btn btn-mini btn-ghost" id="btnAiAll">AI 分析全部要求</button>
+            <button class="btn btn-mini" id="btnAiStop" disabled>停止</button>
+            <div class="tb-spacer"></div>
+            <div class="tb-note" id="aiStatus">正在检测模型服务…</div>
+          </div>
+          <div class="toolbar tb-view">
+            <div class="tb-group">
+              <span class="tb-note" id="viewHint">点状态标签看流出厂判断与 S 判定依据</span>
+            </div>
+            <div class="tb-spacer"></div>
+            <button class="btn btn-mini" id="btnExpandTable"><span class="ico ico-expand"></span>展开表格</button>
+            <button class="btn btn-mini" id="btnFullTable"><span class="ico ico-full"></span>全屏查看</button>
+          </div>
+          <div id="pfmeaTableWrap" class="table-wrap pfmea-wrap"></div>
+          <div class="table-foot" id="rowFoot"></div>
+        </div>
+      </div>
+      <div id="sourcePanel" class="source-panel hidden"></div>
+    </div>
+
+    <!-- ============ STEP 4 ============ -->
+    <div class="panel" data-panel="4">
+      <div class="panel-head">
+        <div class="ph-main">
+          <h2>第四步 · 一致性校核</h2>
+          <p class="hint" title="比对作业指导票、当前已有 PFMEA 与 AI 初稿。差异不等于错误，无法确定的条目统一标记为“疑似问题，待人工确认”。">比对作业指导票、已有 PFMEA 与 AI 初稿；不确定项统一标记为“待人工确认”。</p>
+        </div>
+        <div class="panel-actions">
+          <button class="btn btn-primary" id="btnRunCheck">运行一致性校核</button>
+          <button class="btn btn-ghost" id="btnGoStep5">去审核导出</button>
+        </div>
+      </div>
+      <div class="toolbar">
+        <div class="tb-group"><label for="filterIssueType">问题类型</label><select id="filterIssueType" class="sel"></select></div>
+        <div class="tb-group"><label for="filterIssueOp">工序</label><select id="filterIssueOp" class="sel"></select></div>
+        <div class="tb-group"><label for="filterIssueStatus">状态</label><select id="filterIssueStatus" class="sel">
+          <option value="">全部</option><option>待人工确认</option><option>已确认</option><option>已忽略</option>
+        </select></div>
+        <div class="tb-spacer"></div>
+        <div class="tb-note" id="checkMeta">尚未运行校核</div>
+      </div>
+      <div id="issueEmpty" class="empty"></div>
+      <div id="issueTableWrap" class="table-wrap issue-wrap"></div>
+    </div>
+
+    <!-- ============ STEP 5 ============ -->
+    <div class="panel" data-panel="5">
+      <div class="panel-head">
+        <div class="ph-main">
+          <h2>第五步 · 审核与导出</h2>
+          <p class="hint" title="导出内容与页面上的当前结果一致，并标注“AI辅助初稿，需人工审核”。">导出前请完成人工审核；导出内容与页面结果一致，并标注“AI 辅助初稿，需人工审核”。</p>
+        </div>
+      </div>
+      <div class="export-grid">
+        <div class="export-card export-main">
+          <h3>PFMEA 初稿（写入企业模板）</h3>
+          <p>以您上传的 PFMEA 模板文件为母版，在原工作簿副本中只写数据单元格：列宽行高、合并单元格、字体边框底色、打印设置、页眉页脚、图片与其他工作表全部保留；S 列写入页面最终数值（AI 建议 + 人工确认后），O/D/AP/RPN 保持空白，“流出厂判断 / S判定依据 / S审核状态”不写入模板。</p>
+          <div class="ec-actions">
+            <button class="btn btn-primary" id="btnTplExport">按模板导出并检查保真</button>
+            <button class="btn btn-ghost" id="btnMapPreview">字段映射预览</button>
+          </div>
+          <div id="tplRawWarn" class="notice notice-warn hidden" style="margin:8px 0 0"></div>
+        </div>
+        <div class="export-card">
+          <h3>附件：来源依据与审核</h3>
+          <p>每条建议的来源文件 / 版本 / 位置 / 原文摘要、内容类型、AI 模型与生成时间、审核状态与意见。独立工作簿，<b>不并入企业模板</b>。</p>
+          <button class="btn btn-ghost" data-export="appendix">导出附件 (xlsx)</button>
+        </div>
+        <div class="export-card">
+          <h3>一致性校核问题清单</h3>
+          <p>包含问题编号、类型、工序号、双方内容、建议核查方向、处理状态与人工审核意见。</p>
+          <button class="btn btn-ghost" data-export="issues">导出问题清单 (xlsx)</button>
+        </div>
+      </div>
+
+      <div class="card" id="exportResultCard" style="margin-top:0">
+        <div class="card-head">
+          <span>模板保真检查结果</span>
+          <span class="muted" id="exportResultMeta">尚未导出</span>
+        </div>
+        <div id="exportReport" class="precheck"></div>
+        <div id="exportDownload" class="ec-actions hidden" style="margin-top:8px;padding:0 16px 16px">
+          <button class="btn btn-primary" id="btnDownloadExport">下载导出文件</button>
+          <span class="muted" id="exportFname"></span>
+        </div>
+      </div>
+
+      <div class="two-col" style="margin-top:12px">
+        <div class="card" style="margin-top:0">
+          <div class="card-head">导出前自检（实时计算）</div>
+          <div id="precheck" class="precheck"></div>
+        </div>
+        <div class="card" style="margin-top:0">
+          <div class="card-head">验收自检清单</div>
+          <div id="acceptance" class="precheck"></div>
+        </div>
+      </div>
+      <div class="notice notice-info" style="margin-top:12px">
+        <b>保真边界：</b>导出以您上传的模板文件为母版，只写数据单元格，格式与打印设置按原字节保留，导出后逐部件比对并给出结果；<b>无法保证的项目会明确标出，不宣称“完全保留模板”</b>。
+      </div>
+    </div>
+
+  </section>
+</main>
+
+<!-- ============ 右侧悬浮任务统计栏 ============
+     原顶部整排统计卡片已移除：那排卡片固定高度 40px、内容靠 flex 居中，
+     数字 20px + 标签 12px 合计已超过 40px，父级 overflow:hidden 于是把标签裁掉。
+     改为右侧单列悬浮栏：每行由文字自然撑开，名称在左、数值在右，两者都不会被裁切。
+     收起后变成可拖拽的圆形悬浮球（直径 46px），位置记忆在本机。 -->
+<aside class="statbar" id="statBar" aria-label="任务统计">
+  <div class="sb-head">
+    <span class="sb-title">任务统计</span>
+    <button class="sb-toggle" id="sbToggle" title="收起为悬浮球" aria-label="收起为悬浮球" aria-expanded="true">
+      <span class="ico ico-collapse"></span>
+    </button>
+  </div>
+  <div class="sb-list" id="sbList">
+    <div class="sb-row"><span class="sb-label">已上传文件</span><span class="sb-num" id="statFiles">0</span></div>
+    <div class="sb-row"><span class="sb-label">已识别工序</span><span class="sb-num" id="statOps">0</span></div>
+    <div class="sb-row"><span class="sb-label">PFMEA建议行</span><span class="sb-num" id="statRows">0</span></div>
+    <div class="sb-row warn"><span class="sb-label">待确认行</span><span class="sb-num" id="statPending">0</span></div>
+    <div class="sb-row warn"><span class="sb-label">疑似问题</span><span class="sb-num" id="statIssues">0</span></div>
+    <div class="sb-row"><span class="sb-label">已人工确认行</span><span class="sb-num" id="statConfirmed">0</span></div>
+  </div>
+</aside>
+<!-- 收起后的圆形悬浮球：单击展开 / 拖拽移动（拖拽不触发展开） -->
+<button class="statball hidden" id="statMini" title="展开任务统计（可拖动改变位置）" aria-label="展开任务统计" aria-expanded="false">
+  <span class="ico ico-chart"></span>
+  <span class="sball-txt">统计</span>
+</button>
+
+<div id="toast" class="toast"></div>
+
+<div id="modal" class="modal hidden">
+  <div class="modal-box">
+    <h3 id="modalTitle">确认</h3>
+    <div id="modalBody" class="modal-body"></div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="modalCancel">取消</button>
+      <button class="btn btn-primary" id="modalOk">确认</button>
+    </div>
+  </div>
+</div>
+
+<input type="file" id="filePicker" multiple class="hidden-input" />
+
+<!-- ============ 统一设置弹窗 ============
+     三个分区：模型配置 / 版本更新 / 通用设置。
+     #modelModal 作为一个内层容器保留（只负责“模型配置”分区内容），
+     这样既满足“不再有第二个配置入口”，也不影响原有模型逻辑与测试 id。 -->
+<div id="settingsModal" class="modal hidden" role="dialog" aria-modal="true" aria-labelledby="setTitle">
+  <div class="modal-box modal-set" id="setBox">
+    <div class="set-head">
+      <h3 id="setTitle">设置</h3>
+      <div class="set-head-right">
+        <span class="set-ver" id="setHeadVer" title="当前应用版本"></span>
+        <button class="mm-x" id="setClose" title="关闭" aria-label="关闭"><span class="ico ico-close"></span></button>
+      </div>
+    </div>
+
+    <div class="set-wrap">
+      <nav class="set-nav" id="setNav" aria-label="设置分区">
+        <button class="set-navitem active" data-setsec="model"><span class="ico ico-gear"></span>模型配置</button>
+        <button class="set-navitem" data-setsec="version"><span class="ico ico-tag"></span>版本更新</button>
+        <button class="set-navitem" data-setsec="general"><span class="ico ico-slider"></span>通用设置</button>
+      </nav>
+
+      <div class="set-body" id="setBody">
+
+        <!-- ---------- 分区一：模型配置 ---------- -->
+        <section class="set-sec active" data-setpane="model">
+          <div id="modelModal" class="mm-inner">
+            <div class="mm-wrap">
+              <div class="mm-list">
+                <div class="mm-list-head">已配置模型</div>
+                <div id="mmList" class="mm-items"></div>
+                <button class="btn btn-ghost btn-mini mm-add" id="mmAdd">＋ 添加模型</button>
+              </div>
+              <div class="mm-form">
+                <div class="mm-secure" id="mmSecureTip"></div>
+
+                <div class="mm-sec"><span>接口信息</span></div>
+                <div class="mm-row">
+                  <label>显示名称</label>
+                  <input id="mmLabel" class="inp" placeholder="例如：DeepSeek 官方 / 内网网关" />
+                </div>
+                <div class="mm-row">
+                  <label>供应商 / 接口类型</label>
+                  <select id="mmProvider" class="inp">
+                    <option value="workbuddy">云模型代理（免密钥，需在 js/config.js 配置）</option>
+                    <option value="openai">OpenAI 兼容协议 API（/chat/completions）</option>
+                  </select>
+                </div>
+                <div class="mm-row" id="mmRowUrl">
+                  <label>接口地址</label>
+                  <input id="mmBaseUrl" class="inp" placeholder="https://api.example.com/v1  或  https://api.example.com/v1/chat/completions" />
+                  <div class="mm-hint" id="mmUrlHint"></div>
+                </div>
+                <div class="mm-row" id="mmRowKey">
+                  <label>API Key</label>
+                  <div class="mm-key">
+                    <input id="mmApiKey" class="inp" type="password" autocomplete="off" spellcheck="false" placeholder="sk-..." />
+                    <button class="btn btn-mini" id="mmToggleKey" type="button">显示</button>
+                  </div>
+                  <div class="mm-hint">默认掩码显示；仅保存在本次浏览器会话（sessionStorage），关闭标签页即清除；不写入任务数据与导出文件。</div>
+                </div>
+
+                <div class="mm-sec"><span>模型信息</span></div>
+                <div class="mm-row">
+                  <label>模型名称</label>
+                  <select id="mmModelSelect" class="inp hidden"></select>
+                  <input id="mmModel" class="inp" placeholder="例如：deepseek-chat / qwen-plus" />
+                </div>
+
+                <div class="mm-adv-head">
+                  <button class="btn btn-mini" id="mmAdvToggle" type="button">高级配置 ▾</button>
+                </div>
+                <div id="mmAdv" class="mm-adv">
+                  <div class="mm-row">
+                    <label>Temperature</label>
+                    <input id="mmTemp" class="inp" type="number" step="0.1" min="0" max="2" value="0.2" />
+                    <div class="mm-hint">越低越稳定，失效分析建议 0.1 ~ 0.3。</div>
+                  </div>
+                  <div class="mm-row">
+                    <label>请求超时（毫秒）</label>
+                    <input id="mmTimeout" class="inp" type="number" step="1000" min="3000" max="600000" value="60000" />
+                    <div class="mm-hint">企业内网网关较慢时可调至 120000。</div>
+                  </div>
+                  <div class="mm-row">
+                    <label>最大输出 Token</label>
+                    <input id="mmMaxTokens" class="inp" type="number" step="128" min="32" max="32000" value="2048" />
+                    <div class="mm-hint">单条质量要求的分析结果通常在 300 ~ 800 Token。</div>
+                  </div>
+                  <div class="mm-row">
+                    <label>设为当前模型</label>
+                    <label class="mm-check"><input type="checkbox" id="mmIsDefault" checked /> 保存后立即用于 AI 分析</label>
+                  </div>
+                </div>
+                <div id="mmTestResult" class="mm-test"></div>
+              </div>
+            </div>
+            <div class="mm-foot">
+              <button class="btn btn-ghost btn-mini danger" id="mmDelete" style="color:var(--danger);border-color:var(--danger-line)">删除该模型</button>
+              <div class="tb-spacer"></div>
+              <button class="btn btn-ghost" id="mmTest">测试连接</button>
+              <button class="btn btn-ghost" id="mmCancel">放弃改动</button>
+              <button class="btn btn-primary" id="mmSave">保存模型</button>
+            </div>
+          </div>
+          <div class="set-note">
+            <b>使用边界：</b>AI 只生成<b>辅助初稿</b>；严重度 S 仅给出<b>建议值</b>并须人工确认；<b>O、D、AP、RPN 不自动评分</b>。
+            自定义接口由浏览器直连，受服务端跨域策略限制，密钥不写入任何任务数据与导出文件。
+          </div>
+        </section>
+
+        <!-- ---------- 分区二：版本更新 ---------- -->
+        <section class="set-sec" data-setpane="version">
+          <div class="ver-head">
+            <div>
+              <div class="ver-cur"><span class="ver-cur-label">当前版本</span><b id="verCur">—</b></div>
+              <div class="ver-cur-sub" id="verCurSub"></div>
+            </div>
+            <div class="ver-cur-date" id="verCurDate"></div>
+          </div>
+          <div id="verList" class="ver-list"></div>
+          <div class="set-note">
+            版本记录内置在前端代码（<code>js/version.js</code>），不连接后端接口。规则：新增功能/流程 → 次版本号 +1 且修订归零；
+            修复与文案微调 → 修订号 +1；不兼容结构调整 → 主版本号 +1。
+          </div>
+        </section>
+
+        <!-- ---------- 分区三：通用设置 ---------- -->
+        <section class="set-sec" data-setpane="general">
+          <div id="genList" class="gen-list"></div>
+          <div class="set-note">
+            以上设置保存在<b>本机浏览器 localStorage</b>（键名 <code>pfmea_settings_v1</code>），刷新后保留；不写入任务数据与导出文件，
+            不影响模板行列宽、合并单元格、边框与导出格式。
+          </div>
+        </section>
+
+        <!-- ---------- 分区四：数据与本机存储（通用设置内） ---------- -->
+      </div>
+    </div>
+
+    <div class="set-foot">
+      <span class="set-foot-tip">各设置项修改后即时保存，无需点“完成”。</span>
+      <div class="tb-spacer"></div>
+      <button class="btn btn-primary" id="setDone">完成</button>
+    </div>
+  </div>
+</div>
+
+<!-- ============ 字段映射预览 ============ -->
+<div id="mapModal" class="modal hidden">
+  <div class="modal-box modal-lg">
+    <div class="mm-head"><h3>字段映射预览（应用字段 → 模板字段 → 目标工作表 / 列）</h3>
+      <button class="mm-x" id="mapClose" title="关闭" aria-label="关闭"><span class="ico ico-close"></span></button></div>
+    <div id="mapBody" class="modal-body" style="padding:16px 20px"></div>
+    <div class="modal-foot">
+      <button class="btn btn-ghost" id="mapOk">关闭</button>
+    </div>
+  </div>
+</div>
+
+<script src="libs/xlsx.full.min.js"></script>
+<script src="libs/jszip.min.js"></script>
+<script src="libs/mammoth.browser.min.js"></script>
+<script src="libs/pdf.min.js"></script>
+<script src="libs/pdf.worker.min.js"></script>
+<!-- WorkBuddy 云服务 SDK：企业大模型调用（免密钥，凭证由云服务端注入） -->
+<script src="libs/workbuddy-cloud-sdk-0.1.4.min.js"></script>
+<script src="js/version.js"></script>
+<script src="js/settings.js"></script>
+<script src="js/state.js"></script>
+<script src="js/config.js"></script>
+<script src="js/models.js"></script>
+<script src="js/quality.js"></script>
+<script src="js/pdfparse.js"></script>
+<script src="js/parsers.js"></script>
+<script src="js/llm.js"></script>
+<script src="js/pfmea.js"></script>
+<script src="js/check.js"></script>
+<script src="js/tplwrite.js"></script>
+<script src="js/export.js"></script>
+<script src="js/samples.js"></script>
+<script src="js/settings_ui.js"></script>
+<script src="js/app.js"></script>
+</body>
+</html>
